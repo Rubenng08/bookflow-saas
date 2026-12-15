@@ -1,0 +1,12 @@
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
+
+/** GET /api/health — liveness + database readiness (used by deploys). */
+export async function GET() {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    return NextResponse.json({ status: "ok", db: "up", time: new Date().toISOString() });
+  } catch {
+    return NextResponse.json({ status: "degraded", db: "down", time: new Date().toISOString() }, { status: 503 });
+  }
+}
