@@ -1,0 +1,242 @@
+// BookFlow data model.
+//
+// Dev/test run on SQLite (zero-config). For production switch the datasource
+// below to `postgresql` (see README -> Deployment). Enum-like string fields are
+// validated at the application layer (zod + services) so the same schema works
+// on both providers (SQLite has no native enums).
+//
+// Anti-overlap invariants:
+//  * Booking.startsAt/endsAt store the FULL blocked interval, i.e.
+//    startsAt + durationMinutes + bufferMinutes. Every overlap check compares
+//    against this interval.
+//  * Application layer re-validates inside a transaction (see
+//    src/server/services/booking.service.ts).
+//  * PostgreSQL deploys add an EXCLUDE constraint (prisma/postgresql/constraints.sql).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite" // switch to "postgresql" for cloud deployments
+  url      = env("DATABASE_URL")
+}
+
+/// Auth + client record. role: CLIENT | ADMIN (see src/lib/constants.ts)
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  passwordHash  String
+  name          String
+  phone         String?
+  role          String    @default("CLIENT")
+  /// Internal notes only visible to admins (client file)
+  internalNotes String?
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  bookings Booking[]
+
+  @@index([role])
+}
+
+/// Professional / resource that delivers services.
+model Staff {
+  id        String   @id @default(cuid())
+  name      String
+  title     String?
+  color     String   @default("#0d9488")
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  bookings Booking[]
+  schedule ScheduleSlot[]
+  timeOff  TimeOff[]
+}
+
+/// Bookable service. Payment policy: NONE | DEPOSIT | FULL.
+model Service {
+  id              String   @id @default(cuid())
+  name            String
+  description     String?
+  durationMinutes Int
+  /// Padding blocked after the appointment (cleanup / rest)
+  bufferMinutes   Int      @default(0)
+  priceCents      Int
+  paymentPolicy   String   @default("NONE")
+  /// Required deposit in cents (only used when policy = DEPOSIT)
+  depositCents    Int?
+  color           String   @default("#0d9488")
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  bookings Booking[]
+
+  @@index([isActive])
+}
+
+/// Weekly working hours template. dayOfWeek: 0 = Sunday … 6 = Saturday.
+/// Several rows per staff/day are allowed (morning + afternoon tramos).
+model ScheduleSlot {
+  id        String @id @default(cuid())
+  staffId   String
+  staff     Staff  @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  dayOfWeek Int
+  startTime String // "09:30"
+  endTime   String // "13:30"
+
+  @@unique([staffId, dayOfWeek, startTime, endTime])
+  @@index([staffId])
+}
+
+/// Manual block: holiday, absence or agenda closure.
+/// staffId = null means the whole business is closed.
+model TimeOff {
+  id        String   @id @default(cuid())
+  staffId   String?
+  staff     Staff?   @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  startsAt  DateTime
+  endsAt    DateTime
+  reason    String
+  createdAt DateTime @default(now())
+
+  @@index([startsAt, endsAt])
+}
+
+/// Booking / appointment.
+/// endsAt = startsAt + duration + buffer (full blocked interval).
+model Booking {
+  id              String    @id @default(cuid())
+  reference       String    @unique
+  clientId        String
+  client          User      @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  staffId         String
+  staff           Staff     @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  serviceId       String
+  service         Service   @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+
+  startsAt        DateTime
+  endsAt          DateTime
+
+  // Snapshots (service edits never mutate historical bookings)
+  durationMinutes Int
+  bufferMinutes   Int
+  priceCents      Int
+  depositCents    Int?
+  paymentPolicy   String    @default("NONE")
+
+  // PENDING | CONFIRMED | CANCELLED | COMPLETED | NO_SHOW
+  status          String    @default("PENDING")
+  // UNPAID | PENDING | PAID | REFUNDED
+  paymentStatus   String    @default("UNPAID")
+
+  /// Notes written by the client
+  notes           String?
+  /// Internal notes only visible to admins
+  internalNotes   String?
+  cancelReason    String?
+  cancelledAt     DateTime?
+
+  /// Reschedule chain: the new booking points to the cancelled one.
+  rescheduledFromId String? @unique
+  rescheduledFrom   Booking?  @relation("RescheduleChain", fields: [rescheduledFromId], references: [id], onDelete: SetNull)
+  rescheduledTo     Booking?  @relation("RescheduleChain")
+
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  payments      Payment[]
+  notifications Notification[]
+
+  @@index([staffId, startsAt])
+  @@index([clientId, startsAt])
+  @@index([status, startsAt])
+}
+
+/// Payment (deposit or full prepayment) linked to a booking.
+model Payment {
+  id             String    @id @default(cuid())
+  bookingId      String
+  booking        Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  // DEPOSIT | FULL
+  type           String
+  amountCents    Int
+  // TEST | STRIPE
+  provider       String
+  /// Checkout session id (provider reference)
+  providerRef    String?
+  /// Payment intent id (Stripe, stored when the webhook arrives)
+  providerIntent String?
+  // PENDING | PAID | REFUNDED | FAILED
+  status         String    @default("PENDING")
+  idempotencyKey String    @unique
+  paidAt         DateTime?
+  refundedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([bookingId])
+  @@index([status, paidAt])
+}
+
+/// Notification log (emails / simulated sends) with retry accounting.
+model Notification {
+  id        String    @id @default(cuid())
+  bookingId String?
+  booking   Booking?  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  // BOOKING_* | PAYMENT_*
+  type      String
+  channel   String    @default("EMAIL")
+  toEmail   String
+  toName    String?
+  subject   String
+  body      String
+  // QUEUED | SENT | FAILED
+  status    String    @default("QUEUED")
+  // TEST | RESEND
+  provider  String    @default("TEST")
+  attempts  Int       @default(0)
+  error     String?
+  sentAt    DateTime?
+  /// Prevents duplicated sends (e.g. two webhooks, reminder re-runs)
+  dedupeKey String?   @unique
+  createdAt DateTime  @default(now())
+
+  @@index([status, attempts])
+  @@index([bookingId])
+}
+
+/// Consumed webhook events, guarantees idempotent processing.
+model WebhookEvent {
+  id          String   @id @default(cuid())
+  // TEST | STRIPE
+  provider    String
+  eventId     String
+  type        String?
+  payload     String?
+  receivedAt  DateTime @default(now())
+
+  @@unique([provider, eventId])
+}
+
+/// Singleton business configuration (id = "main").
+model BusinessSettings {
+  id                        String   @id @default("main")
+  name                      String   @default("Estudio Vitalis")
+  timezone                  String   @default("Europe/Madrid")
+  currency                  String   @default("EUR")
+  /// Grid granularity for generated start times
+  slotStepMinutes           Int      @default(15)
+  /// Minimum lead time to create a booking
+  minBookingNoticeMinutes   Int      @default(120)
+  /// Minimum lead time for client cancellations / reschedules
+  cancellationNoticeMinutes Int      @default(720)
+  /// Reminder worker window
+  reminderHoursBefore       Int      @default(24)
+  /// Auto-confirm bookings that don't require payment
+  autoConfirmBookings       Boolean  @default(true)
+  updatedAt                 DateTime @updatedAt
+}
