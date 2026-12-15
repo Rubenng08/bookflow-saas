@@ -8,11 +8,16 @@
  *   Admin:  admin@vitalis.test  / Admin#2026
  *   Client: laura@cliente.test  / Cliente#2026  (also carlos, marta, jorge, sofia)
  */
-import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
 import { zonedTimeToUtc, dateStrInZone, dateStrPlusDays, weekdayOfDateStr, minutesOfDay } from "../src/lib/time";
 import { generateReference } from "../src/lib/refs";
+import { loadEnvFile } from "../src/lib/load-env";
 
+// DATABASE_URL must be in process.env BEFORE the Prisma client is created
+// (see src/lib/load-env.ts for the rationale).
+loadEnvFile();
+
+const { PrismaClient } = await import("@prisma/client");
 const prisma = new PrismaClient();
 const TZ = "Europe/Madrid";
 const now = new Date();
@@ -127,7 +132,7 @@ const BOOKINGS: BookingSpec[] = [
   { dayOffset: 3, time: "10:00", staff: "marcos", service: "valoracion", client: "carlos", status: "CANCELLED", payment: null, cancelReason: "Reprogramada por el cliente", rescheduleLink: "source" },
   { dayOffset: 3, time: "17:30", staff: "ana", service: "masaje_dep", client: "jorge", status: "CONFIRMED", payment: "PAID" },
   { dayOffset: 4, time: "11:30", staff: "lucia", service: "valoracion", client: "sofia", status: "CONFIRMED", payment: "PAID" },
-  { dayOffset: 5, time: "16:30", staff: "marcos", service: "valoracion", client: "carlos", status: "CONFIRMED", payment: "PAID", rescheduleLink: "target" },
+  { dayOffset: 6, time: "16:30", staff: "marcos", service: "valoracion", client: "carlos", status: "CONFIRMED", payment: "PAID", rescheduleLink: "target" },
   { dayOffset: 6, time: "10:30", staff: "ana", service: "masaje_rel", client: "marta", status: "CONFIRMED", payment: null },
   { dayOffset: 7, time: "17:30", staff: "marcos", service: "fisio", client: "laura", status: "CONFIRMED", payment: null },
   { dayOffset: 8, time: "10:45", staff: "ana", service: "valoracion", client: "carlos", status: "PENDING", payment: "PENDING" },
@@ -220,7 +225,7 @@ async function main() {
     });
     userIds[u.email] = created.id;
   }
-  const clientId = (email: string) => userIds[email];
+  const clientId = (key: string) => userIds[`${key}@cliente.test`]!;
 
   // 5. Time off (absences / holidays)
   const nextWed = dateStrPlusDays(today, (3 - weekdayOfDateStr(today) + 7) % 7 || 7);
@@ -328,17 +333,16 @@ async function main() {
     }
   }
 
-  // 7. Reschedule chain links
+  // 7. Reschedule chain link (the target carries the scalar FK)
   const source = created.find((c) => c.spec.rescheduleLink === "source");
   const target = created.find((c) => c.spec.rescheduleLink === "target");
   if (source && target) {
-    await prisma.booking.update({ where: { id: source.id }, data: { rescheduledToId: target.id } });
     await prisma.booking.update({ where: { id: target.id }, data: { rescheduledFromId: source.id } });
   }
 
   // 8. A few notification log rows (as if they had been sent)
-  const byClientEmail = (email: string) => created.find((c) => c.spec.client === email);
-  const notifSpecs: { email: string; type: string; subject: string; body: string; booking?: ReturnType<typeof byClientEmail>; dedupeKey: string; sentAt: Date }[] = [];
+  const byClientKey = (key: string) => created.find((c) => c.spec.client === key);
+  const notifSpecs: { email: string; type: string; subject: string; body: string; booking?: ReturnType<typeof byClientKey>; dedupeKey: string; sentAt: Date }[] = [];
 
   const today1630 = created.find((c) => c.spec.dayOffset === 0 && c.spec.time === "16:30");
   if (today1630) {
@@ -362,7 +366,7 @@ async function main() {
       sentAt: new Date(today1630.startsAt.getTime() - 26 * 3600_000),
     });
   }
-  const lauraPast = byClientEmail("laura@cliente.test");
+  const lauraPast = byClientKey("laura");
   if (lauraPast) {
     notifSpecs.push({
       email: "laura@cliente.test",
