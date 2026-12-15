@@ -18,7 +18,8 @@ export default async function proxy(req: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  if (!session) {
+  // Anonymous users are sent to /login (except on the auth pages themselves).
+  if (!session && pathname !== "/login" && pathname !== "/register") {
     const url = req.nextUrl.clone();
     url.pathname = "/login";
     url.search = `?next=${encodeURIComponent(pathname + search)}`;
