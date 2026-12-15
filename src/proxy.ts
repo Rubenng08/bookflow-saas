@@ -2,10 +2,10 @@ import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySessionToken } from "@/server/auth/token";
 
 /**
- * Route protection (page-level, edge middleware).
+ * Route protection (page-level, proxy).
  * API routes re-check authorization themselves (defense in depth).
  */
-export async function middleware(req: NextRequest) {
+export default async function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
   const token = req.cookies.get(SESSION_COOKIE)?.value;
   const session = token ? await verifySessionToken(token) : null;
