@@ -93,7 +93,7 @@ The critical rule is enforced in **three independent layers**:
 
 1. **Availability engine** (`src/server/services/availability.service.ts`) computes real slots from: staff weekly schedule → minus existing bookings (`pending`/`confirmed` + their buffers) → minus `TimeOff` blocks → minus business lead time. Only slots fitting `duration + buffer` are offered, in the business timezone.
 2. **Service-layer transaction** (`src/server/services/bookings.service.ts`): creation runs inside a Prisma interactive transaction that re-reads overlapping bookings **for the specific staff member** with `duration + buffer` semantics and aborts with `409 Conflict` if any active booking intersects. Cancelling a booking frees the slot; reschedules re-run the same check.
-3. **Database guard**: the conflict check runs inside a single Prisma transaction with the DB's row isolation, so two concurrent requests race on the same rows — exactly one commits, the loser gets a clear `409` (SQLite serializes writes; on Postgres the same pattern maps to `SELECT … FOR UPDATE` / exclusion constraints). FK integrity and unique constraints protect the related payment/webhook records, and the seed verifies zero overlaps among active bookings.
+3. **Database guard**: the conflict check runs inside a single Prisma transaction with the DB's row isolation, so two concurrent requests race on the same rows — exactly one commits, the loser gets a clear `409` (SQLite serializes writes; on Postgres the same pattern maps to `SELECT … FOR UPDATE` / exclusion constraints). FK integrity and unique constraints protect the related payment/webhook records, and the seed verifies zero overlaps among active bookings. For production PostgreSQL, `prisma/postgresql/constraints.sql` adds an idempotent `EXCLUDE USING gist` constraint that makes overlapping active bookings impossible at the database level.
 
 Verified by tests: `tests/booking-conflicts.test.ts` (parallel `Promise.all` booking of the same slot → one `201`, one `409`).
 
@@ -205,16 +205,18 @@ Tests run against an isolated database (`file:./test.db`, force-reset in `npm te
 
 1. Create a Postgres database (Vercel Postgres / Railway / Neon) and set `DATABASE_URL` to its connection string. Prisma's schema is standard — for Prisma on Vercel add `prisma generate` to the build (already in `npm run build`).
 2. Set env vars in the dashboard: `AUTH_SECRET`, `CRON_SECRET`, `APP_URL`, and optionally `PAYMENTS_MODE=stripe` + Stripe keys.
-3. Run the seed once against the production DB (`DATABASE_URL=<prod> npm run db:reset`) or leave it empty and register yourself as the first admin.
-4. `vercel.json` already registers the reminders cron (`/api/cron/reminders` every 15 min).
-5. **Single-platform alternative:** deploy the whole app to Railway/Render/Fly with `npm run build && npm start`; the `/health` endpoint is your healthcheck.
+3. Apply the database-level anti-overlap guard: `psql "$DATABASE_URL" -f prisma/postgresql/constraints.sql` — an idempotent `EXCLUDE USING gist` constraint that makes double-booking impossible at the database level (see [How double-booking is prevented](#how-double-booking-is-prevented)).
+4. Run the seed once against the production DB (`DATABASE_URL=<prod> npm run db:reset`) or leave it empty and register yourself as the first admin.
+5. `vercel.json` already registers the reminders cron (`/api/cron/reminders` every 15 min).
+6. **Single-platform alternative:** deploy the whole app to Railway/Render/Fly with `npm run build && npm start`; the `/health` endpoint is your healthcheck.
 
 ## Repository structure
 
 ```
 ├─ prisma/
 │  ├─ schema.prisma        # 10 models, FKs, indexes
-│  └─ seed.ts              # idempotent demo seed (Estudio Vitalis)
+│  ├─ seed.ts              # idempotent demo seed (Estudio Vitalis)
+│  └─ postgresql/constraints.sql  # EXCLUDE anti-overlap guard for Postgres deploys
 ├─ src/
 │  ├─ app/
 │  │  ├─ page.tsx          # landing (/)

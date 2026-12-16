@@ -12,6 +12,12 @@ interface LoginResponse {
   user: { id: string; name: string; email: string; role: "CLIENT" | "ADMIN" };
 }
 
+/** Only allow relative, same-origin paths — prevents open redirect via ?next= (e.g. "//evil.com"). */
+function safeNextPath(next: string | undefined): string | null {
+  if (!next || !next.startsWith("/") || next.startsWith("//") || next.includes("://") || next.includes("\\")) return null;
+  return next;
+}
+
 export function LoginForm({ next }: { next?: string }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -29,7 +35,7 @@ export function LoginForm({ next }: { next?: string }) {
         body: JSON.stringify({ email, password }),
       });
       const fallback = data.user.role === "ADMIN" ? "/admin" : "/dashboard";
-      router.push(next || fallback);
+      router.push(safeNextPath(next) || fallback);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo iniciar sesión.");

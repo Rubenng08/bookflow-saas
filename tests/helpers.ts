@@ -59,13 +59,13 @@ export async function seedFixtures(opts?: { policy?: "NONE" | "DEPOSIT" | "FULL"
   });
 
   const client = await prisma.user.create({
-    data: { email: "client@test.dev", name: "Cliente Test", role: "CLIENT", passwordHash: "x" },
+    data: { email: "client@test.dev", name: "Cliente Test", role: "CLIENT" as const, passwordHash: "x" },
   });
   const client2 = await prisma.user.create({
-    data: { email: "client2@test.dev", name: "Cliente Dos", role: "CLIENT", passwordHash: "x" },
+    data: { email: "client2@test.dev", name: "Cliente Dos", role: "CLIENT" as const, passwordHash: "x" },
   });
   const admin = await prisma.user.create({
-    data: { email: "admin@test.dev", name: "Admin Test", role: "ADMIN", passwordHash: "x" },
+    data: { email: "admin@test.dev", name: "Admin Test", role: "ADMIN" as const, passwordHash: "x" },
   });
 
   return { staff, staff2, service, client, client2, admin };
