@@ -38,3 +38,13 @@ prisma/*.db-journal
 *.pem
 .idea/
 .vscode/
+
+# sandbox / platform files (not part of the product)
+skills/
+cache/
+upload/
+download/
+agent-ctx/
+AGENTS.md
+bun.lock
+db/
