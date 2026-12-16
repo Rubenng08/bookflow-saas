@@ -26,7 +26,9 @@ export default async function proxy(req: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  if (pathname.startsWith("/admin") && session.role !== "ADMIN") {
+  // Non-admins never reach /admin (session is guaranteed non-null here:
+  // either it existed above, or the !session branch already redirected).
+  if (session && pathname.startsWith("/admin") && session.role !== "ADMIN") {
     const url = req.nextUrl.clone();
     url.pathname = "/dashboard";
     url.search = "";

@@ -15,11 +15,11 @@ import { resetDb, seedFixtures, nextWeekdayAt } from "./helpers";
 import type { AuthUser } from "@/server/auth/session";
 import type { BookingWithRelations } from "@/server/services/booking.service";
 
-const asUser = (u: { id: string; role: "CLIENT" | "ADMIN" }): AuthUser => ({
+const asUser = (u: { id: string; role: string }): AuthUser => ({
   id: u.id,
   email: "t@t",
   name: "T",
-  role: u.role,
+  role: u.role as "CLIENT" | "ADMIN",
   phone: null,
 });
 

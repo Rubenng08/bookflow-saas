@@ -6,11 +6,11 @@ import { BOOKING_TRANSITIONS } from "@/lib/constants";
 import { resetDb, seedFixtures, nextWeekdayAt } from "./helpers";
 import type { AuthUser } from "@/server/auth/session";
 
-const asUser = (u: { id: string; role: "CLIENT" | "ADMIN" }): AuthUser => ({
+const asUser = (u: { id: string; role: string }): AuthUser => ({
   id: u.id,
   email: "t@t",
   name: "T",
-  role: u.role,
+  role: u.role as "CLIENT" | "ADMIN",
   phone: null,
 });
 

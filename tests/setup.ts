@@ -11,4 +11,7 @@ process.env.AUTH_SECRET ??= "test-auth-secret";
 process.env.PAYMENTS_MODE ??= "test";
 process.env.PAYMENTS_WEBHOOK_SECRET ??= "whsec_test";
 process.env.NOTIFICATIONS_MODE ??= "test";
-process.env.NODE_ENV ??= "test";
+if (!process.env.NODE_ENV) {
+  // NODE_ENV is a read-only property on SomeNodeEnv typings; assign via cast.
+  (process.env as Record<string, string | undefined>).NODE_ENV = "test";
+}

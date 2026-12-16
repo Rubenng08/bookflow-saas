@@ -5,11 +5,11 @@ import { createBooking, rescheduleBooking, countActiveOverlaps, cancelBooking } 
 import { resetDb, seedFixtures, nextWeekdayAt } from "./helpers";
 import type { AuthUser } from "@/server/auth/session";
 
-const asUser = (u: { id: string; role: "CLIENT" | "ADMIN" }): AuthUser => ({
+const asUser = (u: { id: string; role: string }): AuthUser => ({
   id: u.id,
   email: `${u.id}@test`,
   name: "Test",
-  role: u.role,
+  role: u.role as "CLIENT" | "ADMIN",
   phone: null,
 });
 
@@ -105,7 +105,7 @@ describe("booking conflicts (anti-overlap, database-backed)", () => {
     const old = await prisma.booking.findUniqueOrThrow({ where: { id: booking.id } });
     expect(old.status).toBe("CANCELLED");
     expect(old.cancelReason).toContain("Reprogramada");
-    expect(old.rescheduledTo?.reference ?? (await prisma.booking.findFirst({ where: { rescheduledFromId: old.id } }))?.reference).toBeTruthy();
+    expect((await prisma.booking.findFirst({ where: { rescheduledFromId: old.id } }))?.reference).toBeTruthy();
     expect(await countActiveOverlaps(prisma, fx.staff.id)).toBe(0);
   });
 
